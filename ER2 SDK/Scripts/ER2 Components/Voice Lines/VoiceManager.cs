@@ -139,7 +139,8 @@ public partial class VoiceManager : MonoBehaviour
     /// Impostazioni di import ottimizzate per i suoni di gioco: mono, caricamento in background e solo al primo uso, compresso in
     /// memoria, Vorbis a qualita' .35, 44100 Hz. Reimporta la clip solo se qualcosa cambia, e in quel caso torna true
     /// </summary>
-    public static bool OptimizeImportSettings(AudioClip clip)
+    /// <param name="apply">False: nothing is changed, the result only tells if the clip is not optimized yet.</param>
+    public static bool OptimizeImportSettings(AudioClip clip, bool apply = true)
     {
         string path = AssetDatabase.GetAssetPath(clip);
         if (string.IsNullOrEmpty(path))
@@ -153,13 +154,13 @@ public partial class VoiceManager : MonoBehaviour
 
         if (!importer.forceToMono)
         {
-            importer.forceToMono = true;
+            if (apply) importer.forceToMono = true;
             changed = true;
         }
 
         if (!importer.loadInBackground)
         {
-            importer.loadInBackground = true;
+            if (apply) importer.loadInBackground = true;
             changed = true;
         }
 
@@ -204,7 +205,7 @@ public partial class VoiceManager : MonoBehaviour
             changed = true;
         }
 
-        if (changed)
+        if (changed && apply)
         {
             importer.defaultSampleSettings = settings;
             importer.SaveAndReimport();
@@ -1199,14 +1200,49 @@ public partial class VoiceManager : MonoBehaviour
 [CanEditMultipleObjects]
 public class VoiceManagerEditor : Editor
 {
+    // looked up once, when the inspector opens
+    private string voiceSetPath;
+    private string usedBy;
+    private int notOptimized = -1;// clips whose import settings are not the optimized ones yet; -1 = to be counted
+
     public override void OnInspectorGUI()
     {
-        DrawDefaultInspector();
+        if (DrawDefaultInspector())
+            notOptimized = -1;// a clip list changed
 
         GUILayout.Space(8);
 
-        if (GUILayout.Button("Optimize All Voice Clips"))
+        if (targets.Length == 1)
         {
+            if (usedBy == null)
+            {
+                voiceSetPath = VoiceSetPath((VoiceManager)target);
+                List<string> factions = FactionsUsing(VoiceSetName((VoiceManager)target, voiceSetPath));
+                usedBy = factions.Count > 0 ? "Used by: " + string.Join(", ", factions) : "Not used by any faction.";
+            }
+            EditorGUILayout.HelpBox(usedBy, MessageType.Info);
+        }
+
+        if (notOptimized < 0)
+        {
+            notOptimized = 0;
+            foreach (Object obj in targets)
+            {
+                foreach (AudioClip clip in ClipsOf((VoiceManager)obj))
+                {
+                    if (VoiceManager.OptimizeImportSettings(clip, false))
+                        notOptimized++;
+                }
+            }
+        }
+        Color buttonColor = GUI.backgroundColor;
+        if (notOptimized > 0)
+            GUI.backgroundColor = Color.yellow;
+        bool optimize = GUILayout.Button(notOptimized > 0 ? "Optimize All Voice Clips (" + notOptimized + " not optimized yet)" : "Optimize All Voice Clips");
+        GUI.backgroundColor = buttonColor;
+        if (optimize)
+        {
+            notOptimized = -1;
             int managerCount = 0;
 
             foreach (Object obj in targets)
@@ -1228,8 +1264,136 @@ public class VoiceManagerEditor : Editor
             if (GUILayout.Button("Auto-Assign Clips From Folder"))
             {
                 ((VoiceManager)target).AutoAssignClipsFromFolder();
+                notOptimized = -1;
+            }
+
+            if (!string.IsNullOrEmpty(voiceSetPath))
+            {
+                GUILayout.Space(12);
+                Color background = GUI.backgroundColor;
+                GUI.backgroundColor = new Color(1f, .45f, .45f);
+                bool delete = GUILayout.Button("Delete Voice Set And Its Clips...");
+                GUI.backgroundColor = background;
+                if (delete)
+                {
+                    DeleteVoiceSet((VoiceManager)target, voiceSetPath);
+                    GUIUtility.ExitGUI();
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// Path of the prefab of the voice set: selected in the project, open in prefab mode, or an instance in a scene.
+    /// Empty if the object is not a prefab.
+    /// </summary>
+    private static string VoiceSetPath(VoiceManager voiceSet)
+    {
+        string path = AssetDatabase.GetAssetPath(voiceSet);
+        if (!string.IsNullOrEmpty(path))
+            return path;
+        var stage = UnityEditor.SceneManagement.PrefabStageUtility.GetPrefabStage(voiceSet.gameObject);
+        return stage != null ? stage.assetPath : PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(voiceSet);
+    }
+
+    /// <summary>The name the factions list the voice set with: the name of its prefab.</summary>
+    private static string VoiceSetName(VoiceManager voiceSet, string path)
+    {
+        return string.IsNullOrEmpty(path) ? voiceSet.name : Path.GetFileNameWithoutExtension(path);
+    }
+
+    /// <summary>The audio clips of all the lines of the voice set, each one once.</summary>
+    private static HashSet<AudioClip> ClipsOf(VoiceManager voiceSet)
+    {
+        HashSet<AudioClip> clips = new HashSet<AudioClip>();
+        foreach (FieldInfo field in typeof(VoiceManager).GetFields(BindingFlags.Public | BindingFlags.Instance))
+        {
+            AudioClip[] list = field.FieldType == typeof(AudioClip[]) ? field.GetValue(voiceSet) as AudioClip[] : null;
+            if (list == null)
+                continue;
+            foreach (AudioClip clip in list)
+            {
+                if (clip != null)
+                    clips.Add(clip);
+            }
+        }
+        return clips;
+    }
+
+    /// <summary>Names of the faction assets of the project that list this voice set.</summary>
+    private static List<string> FactionsUsing(string voiceSetName)
+    {
+        List<string> factions = new List<string>();
+        foreach (string guid in AssetDatabase.FindAssets("t:FactionDetails"))
+        {
+            FactionDetails faction = AssetDatabase.LoadAssetAtPath<FactionDetails>(AssetDatabase.GUIDToAssetPath(guid));
+            if (faction != null && faction.voices_id != null
+                && System.Array.Exists(faction.voices_id, id => string.Equals(id, voiceSetName, System.StringComparison.OrdinalIgnoreCase)))
+                factions.Add(faction.name);
+        }
+        return factions;
+    }
+
+    /// <summary>
+    /// Deletes the prefab of the voice set and the audio clips that only it uses: a clip that another prefab also uses
+    /// (another voice set, usually) is kept. Asks first. The files go to the system trash.
+    /// </summary>
+    private static void DeleteVoiceSet(VoiceManager voiceSet, string prefabPath)
+    {
+        HashSet<string> clips = new HashSet<string>();
+        foreach (AudioClip clip in ClipsOf(voiceSet))
+        {
+            string clipPath = AssetDatabase.GetAssetPath(clip);
+            if (!string.IsNullOrEmpty(clipPath) && clipPath.StartsWith("Assets/"))
+                clips.Add(clipPath);
+        }
+
+        // the clips that another prefab uses too are taken off the list
+        int kept = 0;
+        string[] prefabs = AssetDatabase.FindAssets("t:Prefab");
+        try
+        {
+            for (int i = 0; i < prefabs.Length && clips.Count > 0; i++)
+            {
+                if (i % 200 == 0 && EditorUtility.DisplayCancelableProgressBar("Delete Voice Set",
+                        "Looking for clips shared with other voice sets...", (float)i / prefabs.Length))
+                    return;
+                string other = AssetDatabase.GUIDToAssetPath(prefabs[i]);
+                if (other == prefabPath)
+                    continue;
+                foreach (string used in AssetDatabase.GetDependencies(other, false))
+                {
+                    if (clips.Remove(used))
+                        kept++;
+                }
+            }
+        }
+        finally
+        {
+            EditorUtility.ClearProgressBar();
+        }
+
+        string setName = Path.GetFileNameWithoutExtension(prefabPath);
+        List<string> factions = FactionsUsing(setName);
+        string message = "Delete the voice set '" + setName + "'?\n\n"
+            + "- its prefab: " + prefabPath + "\n"
+            + "- " + clips.Count + " audio clip(s) that only this voice set uses\n";
+        if (kept > 0)
+            message += "\n" + kept + " clip(s) are kept: another voice set (or prefab) uses them.\n";
+        if (factions.Count > 0)
+            message += "\nWARNING: it is still used by " + string.Join(", ", factions) + ". Their voice lists are not changed: remove it there too.\n";
+        message += "\nThe files are moved to the system trash.";
+        if (!EditorUtility.DisplayDialog("Delete Voice Set", message, "Delete", "Cancel"))
+            return;
+
+        if (UnityEditor.SceneManagement.PrefabStageUtility.GetPrefabStage(voiceSet.gameObject) != null)
+            UnityEditor.SceneManagement.StageUtility.GoToMainStage();// the prefab is open in prefab mode: leave it before its asset goes
+
+        List<string> paths = new List<string>(clips) { prefabPath };
+        List<string> failed = new List<string>();
+        AssetDatabase.MoveAssetsToTrash(paths.ToArray(), failed);
+        Debug.Log("Voice set '" + setName + "': prefab and " + clips.Count + " clip(s) moved to the trash, " + kept + " shared clip(s) kept."
+            + (failed.Count > 0 ? " Could not delete: " + string.Join(", ", failed) : ""));
     }
 }
 #endif
