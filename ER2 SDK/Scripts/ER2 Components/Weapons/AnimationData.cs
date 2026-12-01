@@ -56,6 +56,8 @@ public partial class AnimationData
     public string fps_bolt_action;
     [Tooltip("Sound played when cycling the bolt.")]
     public AudioClip boltaction_sound;
+    [Tooltip("[Optional] Extra sounds (one at random) played halfway through the bolt cycle that follows the last shot, e.g. an empty en-bloc clip dropping out.")]
+    public AudioClip[] boltaction_sounds_lastRound = new AudioClip[0];
 
 
     [Header("Chamber-loaded weapons")]
