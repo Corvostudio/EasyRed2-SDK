@@ -12,7 +12,7 @@ public class MacroColorTextureAssigner : MonoBehaviour
     {
         [Range(0f, 5f)] public float macroColorIntensity = 1.0f;
 
-        [Tooltip("Texture to apply to _MaskLayerMask and _MaskLayerTexture (via MaterialPropertyBlock).")]
+        [Tooltip("Texture to apply to _MaskLayerMask and _MaskLayerTexture.")]
         public Texture texture;
 
         [Tooltip("MeshRenderers that should receive the texture.")]
@@ -32,13 +32,24 @@ public class MacroColorTextureAssigner : MonoBehaviour
     private static readonly string KW_MASK_LAYER_G_CHANNEL = "_MASK_LAYER_G_CHANNEL";
     private static readonly string KW_MASK_LAYER_UV2 = "_MASK_LAYER_UV2";
 
+    // In Play mode: one shared copy of the material for each (material, texture, intensity). Unlike a
+    // MaterialPropertyBlock, a material of its own keeps the renderer in the SRP Batcher.
+    private static readonly Dictionary<(Material, Texture, float), Material> sharedCopies = new Dictionary<(Material, Texture, float), Material>();
+
+    /// <summary>Forgets the shared copies (the materials they were made from may have been unloaded with their bundle).</summary>
+    public static void ClearCache()
+    {
+        sharedCopies.Clear();
+    }
+
     private void Awake()
     {
         ApplyAll();
     }
 
     /// <summary>
-    /// Applies all non-null group textures to all listed renderers using MaterialPropertyBlock.
+    /// Applies all non-null group textures to all listed renderers: in Play mode with a shared copy of each
+    /// material, in the editor outside Play mode (where the materials are assets) with a MaterialPropertyBlock.
     /// Each material index is handled independently (per-submesh).
     /// </summary>
     public void ApplyAll()
@@ -46,7 +57,8 @@ public class MacroColorTextureAssigner : MonoBehaviour
         if (groups == null || groups.Length == 0)
             return;
 
-        MaterialPropertyBlock SharedBlock = new MaterialPropertyBlock();
+        bool playing = Application.IsPlaying(this);
+        MaterialPropertyBlock SharedBlock = playing ? null : new MaterialPropertyBlock();
 
         // If the same renderer appears in multiple groups, the last applied group wins for a given material index.
         for (int g = 0; g < groups.Length; g++)
@@ -81,14 +93,49 @@ public class MacroColorTextureAssigner : MonoBehaviour
                     if (!MaterialUsesMaskLayer(mat))
                         continue;
 
+                    if (playing)
+                    {
+                        mats[mi] = SharedCopy(mat, tex, intensity);
+                        continue;
+                    }
+
                     mr.GetPropertyBlock(SharedBlock, mi);
                     SharedBlock.SetTexture(MaskLayerMaskId, tex);
                     SharedBlock.SetTexture(MaskLayerTextureId, tex);
                     SharedBlock.SetFloat(MaskLayerIntensityId, intensity);
                     mr.SetPropertyBlock(SharedBlock, mi);
                 }
+
+                if (playing)
+                    mr.sharedMaterials = mats;
             }
         }
+    }
+
+    private static Material SharedCopy(Material mat, Texture tex, float intensity)
+    {
+        if (!sharedCopies.TryGetValue((mat, tex, intensity), out Material copy))
+        {
+            copy = new Material(mat);
+            copy.SetTexture(MaskLayerMaskId, tex);
+            copy.SetTexture(MaskLayerTextureId, tex);
+            copy.SetFloat(MaskLayerIntensityId, intensity);
+            sharedCopies.Add((mat, tex, intensity), copy);
+        }
+        return copy;
+    }
+
+    /// <summary>
+    /// What a listed renderer shows in Play mode in place of one of its materials: the shared copy with the texture of its
+    /// group (the last one that lists it), or the material itself when no group changes it.
+    /// </summary>
+    public Material MaterialFor(MeshRenderer renderer, Material material)
+    {
+        if (groups != null && material && MaterialUsesMaskLayer(material))
+            for (int g = groups.Length - 1; g >= 0; g--)
+                if (groups[g] != null && groups[g].texture != null && groups[g].meshRenderers != null && Array.IndexOf(groups[g].meshRenderers, renderer) >= 0)
+                    return SharedCopy(material, groups[g].texture, groups[g].macroColorIntensity);
+        return material;
     }
 
     public void ClearAll()
