@@ -23,6 +23,8 @@ public class FPSMagManager
     public GameObject[] enableOnSetMag;
     [Tooltip("Rounds of the belt, hidden one by one as the ammo runs out (element 0 is the last one left).")]
     public GameObject[] individualBullets;
+    [Tooltip("Check if the fire animation moves every round to the place of the one before it: one more round stays visible, so the end of the belt does not jump at each shot.")]
+    public bool fireAnimAdvancesBelt;
     [Tooltip("Partial reload animation used with this magazine (optional).")]
     public string override_reload_anim_partial;
     [Tooltip("Full reload animation used with this magazine (optional).")]
