@@ -63,6 +63,13 @@ public class PropLODBakerEditor : Editor
     const string TreeBillboardShaderName = "CorvoShaders/Trees/CorvoTreeBillboard";
     const string MainTexProperty = "_BaseMap";
 
+    // Preview foldouts, one per section, opened and closed together. Static, so they stay open while going from
+    // one prop to the next.
+    static bool s_preview;
+    const int PreviewSize = 256;
+    class SectionPreview { public Texture2D atlas; public string settings; } // settings: the section the atlas was shot with, as JSON
+    readonly List<SectionPreview> _previews = new List<SectionPreview>();    // by section index
+
     // ---------------------------------------------------------------- inspector
 
     public override void OnInspectorGUI()
@@ -73,6 +80,11 @@ public class PropLODBakerEditor : Editor
         EditorGUILayout.HelpBox(
             "One section per distinct LOD material in the children. Auto Setup creates them.",
             MessageType.None);
+
+        if (!CanBake(baker))
+            EditorGUILayout.HelpBox(
+                "Place the prop in a scene to bake: the bake camera cannot see a prefab asset or Prefab Mode.",
+                MessageType.Info);
 
         if (GUILayout.Button("Auto Setup (scan children)"))
         {
@@ -106,7 +118,7 @@ public class PropLODBakerEditor : Editor
             GUIUtility.ExitGUI();
         }
 
-        using (new EditorGUI.DisabledScope(baker.profiles.Count == 0))
+        using (new EditorGUI.DisabledScope(baker.profiles.Count == 0 || !CanBake(baker)))
         {
             if (GUILayout.Button("Override ALL textures"))
             {
@@ -161,6 +173,7 @@ public class PropLODBakerEditor : Editor
             EditorGUILayout.PropertyField(prof.FindPropertyRelative("isDestroyed"));
 
             EditorGUILayout.Space(4);
+            using (new EditorGUI.DisabledScope(!CanBake(baker)))
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button("Override texture"))
@@ -176,8 +189,83 @@ public class PropLODBakerEditor : Editor
                     return true; // material changed -> restart
                 }
             }
+
+            // Only where a bake can see the prop, and not in Play mode: the preview bakes on its own, and a bake
+            // moves the prop and switches the lights off.
+            if (p != null && CanBake(baker) && !EditorApplication.isPlayingOrWillChangePlaymode)
+                PreviewGUI(p, index);
         }
         return false;
+    }
+
+    // ---------------------------------------------------------------- bake preview
+
+    /// <summary>Foldout with the atlas "Override texture" would write for this section if pressed now. That atlas is
+    /// the bake itself at a small fixed size, so it has the same views in the same layout and cannot drift apart
+    /// from it; while it shoots it also does to the scene what a bake does (see Bake).</summary>
+    void PreviewGUI(LODBakeProfile p, int index)
+    {
+        s_preview = EditorGUILayout.Foldout(s_preview, "Preview", true);
+        if (!s_preview)
+        {
+            ReleasePreviews();
+            return;
+        }
+
+        while (_previews.Count <= index) _previews.Add(new SectionPreview());
+        SectionPreview preview = _previews[index];
+
+        // Shot again as soon as a field of the section differs from the atlas on screen; compared as JSON, so undo,
+        // revert and fields added later all count. Queued for the next editor update: the bake moves objects and
+        // renders cameras, which has no place in the middle of the inspector's own layout and drawing.
+        if (JsonUtility.ToJson(p) != preview.settings)
+        {
+            EditorApplication.delayCall -= ShootPreviews;
+            EditorApplication.delayCall += ShootPreviews;
+        }
+
+        float aspect = p.isTree && p.includeTopView ? 2f : 1f; // the atlas with the top view is twice as wide
+        Rect rect = GUILayoutUtility.GetAspectRect(aspect, GUILayout.MaxWidth(PreviewSize * aspect));
+        if (preview.atlas != null)
+            EditorGUI.DrawTextureTransparent(rect, preview.atlas, ScaleMode.ScaleToFit);
+    }
+
+    void ShootPreviews()
+    {
+        var baker = (PropLODBaker)target;
+        if (baker == null || EditorApplication.isPlayingOrWillChangePlaymode) return;
+
+        for (int i = 0; i < _previews.Count && i < baker.profiles.Count; i++)
+        {
+            LODBakeProfile p = baker.profiles[i];
+            SectionPreview preview = _previews[i];
+            string settings = JsonUtility.ToJson(p);
+            if (!p.foldout || settings == preview.settings) continue; // a collapsed section draws no preview
+
+            preview.settings = settings; // first: a bake that throws must not be retried at every repaint
+            if (preview.atlas != null) Object.DestroyImmediate(preview.atlas);
+
+            // The very same bake, on a copy of the section that only asks for a smaller atlas.
+            var small = JsonUtility.FromJson<LODBakeProfile>(settings);
+            small.texSize = PreviewSize;
+            preview.atlas = Bake(baker.gameObject, small);
+            preview.atlas.hideFlags = HideFlags.HideAndDontSave; // owned by this inspector, freed in ReleasePreviews
+            preview.atlas.wrapMode = TextureWrapMode.Clamp;      // scaled to the inspector: nothing bleeds in from the opposite edge
+        }
+        Repaint();
+    }
+
+    void ReleasePreviews()
+    {
+        EditorApplication.delayCall -= ShootPreviews;
+        foreach (SectionPreview preview in _previews)
+            if (preview.atlas != null) Object.DestroyImmediate(preview.atlas);
+        _previews.Clear();
+    }
+
+    void OnDisable()
+    {
+        ReleasePreviews();
     }
 
     // ---------------------------------------------------------------- auto setup / preview
@@ -251,6 +339,15 @@ public class PropLODBakerEditor : Editor
     }
 
     // ---------------------------------------------------------------- actions
+
+    /// <summary>True when the prop is placed in an open scene. The bake shoots it where it stands, with a camera of
+    /// that scene, and such a camera sees neither a prefab asset nor Prefab Mode: there every atlas would come out
+    /// empty, and "Override texture" would write it over the good one.</summary>
+    static bool CanBake(PropLODBaker baker)
+    {
+        var scene = baker.gameObject.scene;
+        return scene.IsValid() && !UnityEditor.SceneManagement.EditorSceneManager.IsPreviewScene(scene);
+    }
 
     static void BakeOverride(PropLODBaker baker, LODBakeProfile p)
     {

@@ -52,6 +52,12 @@ public class PropIconBakerEditor : Editor
     // Remembered between "Save as new icon" calls within the session (fallback only).
     static string s_lastDir;
 
+    // Preview foldout. Static, so it stays open while going from one prop to the next.
+    static bool s_preview;
+    const int PreviewSize = 256;
+    Texture2D _preview;      // the frame on screen
+    string _previewSettings; // the baker's fields that frame was shot with, as JSON
+
     // ---------------------------------------------------------------- inspector
 
     public override void OnInspectorGUI()
@@ -118,6 +124,61 @@ public class PropIconBakerEditor : Editor
         }
 
         serializedObject.ApplyModifiedProperties();
+
+        if (hasTarget && !playing)
+            PreviewGUI(baker);
+    }
+
+    // ---------------------------------------------------------------- preview
+
+    /// <summary>Foldout with the frame the buttons above would write if pressed now. That frame is the bake itself
+    /// at a small fixed size (same copy of the prop, same camera, same lights), so the two cannot drift apart.</summary>
+    void PreviewGUI(PropIconBaker baker)
+    {
+        s_preview = EditorGUILayout.Foldout(s_preview, "Preview", true);
+        if (!s_preview)
+        {
+            ReleasePreview();
+            return;
+        }
+
+        // Shot again as soon as a field differs from the frame on screen; compared as JSON, so undo, revert and
+        // fields added later all count. Queued for the next editor update: the shot spawns objects and renders a
+        // camera, which has no place in the middle of the inspector's own layout and drawing.
+        if (JsonUtility.ToJson(baker) != _previewSettings)
+        {
+            EditorApplication.delayCall -= ShootPreview;
+            EditorApplication.delayCall += ShootPreview;
+        }
+
+        Rect rect = GUILayoutUtility.GetAspectRect(1f, GUILayout.MaxWidth(PreviewSize));
+        if (_preview != null)
+            EditorGUI.DrawTextureTransparent(rect, _preview);
+    }
+
+    void ShootPreview()
+    {
+        var baker = (PropIconBaker)target;
+        if (baker == null || EditorApplication.isPlayingOrWillChangePlaymode) return;
+
+        _previewSettings = JsonUtility.ToJson(baker); // first: a shot that throws must not be retried at every repaint
+        if (_preview != null) Object.DestroyImmediate(_preview);
+        _preview = Capture(baker, true);
+        _preview.hideFlags = HideFlags.HideAndDontSave; // owned by this inspector, freed in ReleasePreview
+        _preview.wrapMode = TextureWrapMode.Clamp;      // scaled to the inspector: nothing bleeds in from the opposite edge
+        Repaint();
+    }
+
+    void ReleasePreview()
+    {
+        EditorApplication.delayCall -= ShootPreview;
+        if (_preview != null) Object.DestroyImmediate(_preview);
+        _previewSettings = null;
+    }
+
+    void OnDisable()
+    {
+        ReleasePreview();
     }
 
     // ---------------------------------------------------------------- actions
@@ -216,8 +277,9 @@ public class PropIconBakerEditor : Editor
     /// at LOD0, with a single orthographic front frame. The original is never moved or modified, which is
     /// what makes this work the same on a scene object, in Prefab Mode and on a prefab asset selected in the
     /// Project window: Prefab Mode keeps the prefab in a preview scene of its own, and a camera living in the
-    /// open scene cannot see into it.</summary>
-    static Texture2D Capture(PropIconBaker baker)
+    /// open scene cannot see into it. With <paramref name="preview"/> it is the same shot at the size of the
+    /// inspector's preview, and a frame with nothing in it is handed back as it is.</summary>
+    static Texture2D Capture(PropIconBaker baker, bool preview = false)
     {
         Scene scene = EditorSceneManager.NewPreviewScene();
         var disabledVolumes = new List<Volume>();
@@ -245,7 +307,7 @@ public class PropIconBakerEditor : Editor
             rig = CreateLightRig(baker.exposure);
             SceneManager.MoveGameObjectToScene(rig, scene);
 
-            return Shoot(baker, subject, scene);
+            return Shoot(baker, subject, scene, preview);
         }
         finally
         {
@@ -257,9 +319,9 @@ public class PropIconBakerEditor : Editor
         }
     }
 
-    static Texture2D Shoot(PropIconBaker baker, GameObject subject, Scene scene)
+    static Texture2D Shoot(PropIconBaker baker, GameObject subject, Scene scene, bool preview)
     {
-        int size = Mathf.Clamp(baker.texSize, 4, SystemInfo.maxTextureSize);
+        int size = preview ? PreviewSize : Mathf.Clamp(baker.texSize, 4, SystemInfo.maxTextureSize);
 
         // Framing presets, identical to the old window. Detection is on the baker's own GameObject (the
         // baker sits on the prop root). If a weapon keeps its GenericGun on a child, switch this to
@@ -336,9 +398,9 @@ public class PropIconBakerEditor : Editor
             Object.DestroyImmediate(camera.gameObject);
         }
 
-        // Never hand back an empty frame: "Update icon" would write it over a good icon.
+        // Never hand back an empty frame: "Update icon" would write it over a good icon. The preview shows it.
         Color32[] px = tex.GetPixels32();
-        if (!HasVisiblePixels(px))
+        if (!preview && !HasVisiblePixels(px))
         {
             Object.DestroyImmediate(tex);
             Debug.LogError("Nothing ended up in the frame, so no icon was written. Check Shot Size and Shift Center, and that the prop has visible renderers.", baker);
