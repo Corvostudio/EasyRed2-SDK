@@ -428,7 +428,9 @@ public class SteamworkUpload : MonoBehaviour
         if (File.Exists(coverPath)) SteamUGC.SetItemPreview(itemUpdate_handle, coverPath);
         else Debug.LogWarning("Cover image not found at: " + coverPath);
 
-        SteamUGC.SetItemVisibility(itemUpdate_handle, GetVisibility());
+        //an update can leave the visibility the item has on Steam: the Mod Compiler sends none then
+        if (Enum.IsDefined(typeof(ModVisibility), modVisibility))
+            SteamUGC.SetItemVisibility(itemUpdate_handle, GetVisibility());
         SteamUGC.SetItemContent(itemUpdate_handle, ModUtils.GetExportedModPath(bundleName));
 
         SteamAPICall_t handle = SteamUGC.SubmitItemUpdate(itemUpdate_handle, modChangelogs);
