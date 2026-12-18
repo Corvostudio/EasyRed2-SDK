@@ -173,7 +173,11 @@ public static class ModSharedBuild
     {
         Material[] copies = materials.Where(m => m.shader != null).Select(m =>
         {
-            var copy = new Material(m) { name = m.name, parent = null, enableInstancing = m.enableInstancing };
+            var copy = new Material(m) { name = m.name };
+#if UNITY_2022_1_OR_NEWER
+            copy.parent = null; // material variants (Unity 2022.1+): the copy must not reference the parent
+#endif
+            copy.enableInstancing = m.enableInstancing;
             foreach (string texture in copy.GetTexturePropertyNames())
                 copy.SetTexture(texture, null);
             return copy;

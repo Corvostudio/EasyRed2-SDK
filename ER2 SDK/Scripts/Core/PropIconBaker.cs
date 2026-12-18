@@ -282,7 +282,7 @@ public class PropIconBakerEditor : Editor
     static Texture2D Capture(PropIconBaker baker, bool preview = false)
     {
         Scene scene = EditorSceneManager.NewPreviewScene();
-        var disabledVolumes = new List<Volume>();
+        var disabledVolumes = new List<Component>();
         bool fog = RenderSettings.fog;
         GameObject subject = null;
         GameObject rig = null;
@@ -291,8 +291,11 @@ public class PropIconBakerEditor : Editor
         {
             // Lights of the open scene cannot reach a preview scene, but volumes and fog are global. Done before
             // the copy exists, so a volume inside the prop can never switch the prop itself off.
-            foreach (var v in Object.FindObjectsByType<Volume>(FindObjectsSortMode.None))
-                if (v.gameObject.activeSelf) { disabledVolumes.Add(v); v.gameObject.SetActive(false); }
+            // Volume comes from the render pipeline package: looked up by name, so the SDK also compiles without it.
+            System.Type volumeType = System.Type.GetType("UnityEngine.Rendering.Volume, Unity.RenderPipelines.Core.Runtime");
+            if (volumeType != null)
+                foreach (Component v in Object.FindObjectsByType(volumeType, FindObjectsSortMode.None))
+                    if (v.gameObject.activeSelf) { disabledVolumes.Add(v); v.gameObject.SetActive(false); }
             RenderSettings.fog = false;
 
             // Canonical pose (far away, facing front), whatever the original's parent or position.

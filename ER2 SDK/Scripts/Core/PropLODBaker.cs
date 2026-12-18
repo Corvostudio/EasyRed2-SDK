@@ -446,7 +446,7 @@ public class PropLODBakerEditor : Editor
 
         var hidden = new List<Renderer>();
         var disabledLights = new List<Light>();
-        UnityEngine.Rendering.Volume volume = null;
+        Component volume = null; // a UnityEngine.Rendering.Volume, looked up by name: the SDK also compiles without the render pipeline package
         bool volumeWasActive = false;
         Color restoreAmbient = RenderSettings.ambientLight;
 
@@ -461,7 +461,8 @@ public class PropLODBakerEditor : Editor
             foreach (var l in Object.FindObjectsOfType<Light>())
                 if (l.gameObject.activeSelf) { disabledLights.Add(l); l.gameObject.SetActive(false); }
 
-            volume = Object.FindObjectOfType<UnityEngine.Rendering.Volume>();
+            System.Type volumeType = System.Type.GetType("UnityEngine.Rendering.Volume, Unity.RenderPipelines.Core.Runtime");
+            if (volumeType != null) volume = (Component)Object.FindObjectOfType(volumeType);
             volumeWasActive = volume != null && volume.gameObject.activeSelf;
             if (volumeWasActive) volume.gameObject.SetActive(false);
 
