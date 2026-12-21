@@ -17,10 +17,14 @@ public class AttachmentBayonetEditor : Editor
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
-        if (serializedObject.FindProperty("knifeMoveSetData").objectReferenceValue)//shared move set: the inline one stays hidden
-            DrawPropertiesExcluding(serializedObject, "knifeMoveSet");
-        else
+        if (targets.Length > 1)//several bayonets: their fields only
             DrawPropertiesExcluding(serializedObject);
+        else
+        {
+            DrawPropertiesExcluding(serializedObject, "knifeMoveSetData", "knifeMoveSet");
+            if (serializedObject.FindProperty("holdable").boolValue)//its clips as a knife (MeleeAnimationTools)
+                MeleeAnimationTools.DrawPanel(serializedObject, (AttachmentBayonet)target, "First-person animations (held as a knife)");
+        }
         serializedObject.ApplyModifiedProperties();
 
         AttachmentBayonet bayonet = (AttachmentBayonet)target;

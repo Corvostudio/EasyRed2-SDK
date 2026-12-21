@@ -259,6 +259,24 @@ public class ModTemplates : MonoBehaviour
         gg.fpsAnimations.animationSet = AnimationData.FPSAnimationSet.GenericRocketLauncher;
     }
 
+    //sword, knife, club: held at the grip (the origin), blade along +Z. Its first-person clips are set up in its Inspector
+    [MenuItem("GameObject/ER2 TOOLS/Weapon Template/Melee Weapon", false, 206)]
+    [MenuItem("Assets/ER2 TOOLS/Weapon Template/Melee Weapon", false, 206)]
+    private static void OnMeleeWeaponTemplate()
+    {
+        if (!IsNewActionTime()) return;
+
+        GameObject root = GenerateBaseRoot("My Melee Weapon", Selection.activeObject);
+        MeleeWeapon melee = root.AddComponent<MeleeWeapon>();
+        melee.tpsAnims.userController = "CCV2_knife";
+        melee.icon = AssetDatabase.LoadAssetAtPath<Sprite>(AssetDatabase.GUIDToAssetPath("6437829cffba6894bb4f26a50b772c61"));//gun_icon
+
+        BoxCollider box = root.AddComponent<BoxCollider>();
+        box.center = new Vector3(0, 0, 0.3f);
+        box.size = new Vector3(0.03f, 0.06f, 0.9f);
+        Selection.activeGameObject = root;
+    }
+
     [MenuItem("GameObject/ER2 TOOLS/Weapon Template/Grenade and Mines", false, 306)]
     [MenuItem("Assets/ER2 TOOLS/Weapon Template/Grenade and Mines", false, 306)]
     private static void OnGrenadeTemplate()

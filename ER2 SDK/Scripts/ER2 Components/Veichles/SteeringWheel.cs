@@ -29,31 +29,41 @@ public class SteeringWheelEditor : Editor
 
         SteeringWheel myScript = (SteeringWheel)target;
 
-        if (GUILayout.Button("Enable / Disable hands placement checker") && !Application.isPlaying)
-        {
-            var existing = Resources.FindObjectsOfTypeAll<HandsPlacementCheckerSteeringWheel>();
-            HandsPlacementCheckerSteeringWheel mine = null;
-            foreach (var c in existing)
-            {
-                if (c == null || EditorUtility.IsPersistent(c)) continue;
-                if (c.attached_sw == myScript) { mine = c; continue; }
-                DestroyImmediate(c.gameObject);
-            }
-
-            if (mine != null)
-            {
-                DestroyImmediate(mine.gameObject);
-            }
-            else
-            {
-                var checker = Instantiate(EditorAssetFinder.Find<GameObject>("HandsPlacementChecker_SteeringWheel"))
-                    .GetComponent<HandsPlacementCheckerSteeringWheel>();
-                checker.attached_sw = myScript;
-            }
-        }
+        //the hands show on the steering wheel in the Scene view: a prefab picked in the Project window isn't shown there
+        bool shown = !EditorUtility.IsPersistent(myScript);
+        using (new EditorGUI.DisabledScope(!shown || Application.isPlaying))
+            if (GUILayout.Button(new GUIContent("Enable / Disable hands placement checker", shown ? "The driver's hands on the steering wheel, in the Scene view."
+                    : "Open the prefab, or put it in a scene: the hands show on the steering wheel there.")))
+                ToggleHandsPlacementChecker(myScript);
 
 
         DrawDefaultInspector();
+    }
+
+    /// <summary>The hands placement checker of the steering wheel on or off: one at a time, in the scene of the wheel (Prefab Mode too)</summary>
+    static void ToggleHandsPlacementChecker(SteeringWheel wheel)
+    {
+        var existing = Resources.FindObjectsOfTypeAll<HandsPlacementCheckerSteeringWheel>();
+        HandsPlacementCheckerSteeringWheel mine = null;
+        foreach (var c in existing)
+        {
+            if (c == null || EditorUtility.IsPersistent(c)) continue;
+            if (c.attached_sw == wheel) { mine = c; continue; }
+            DestroyImmediate(c.gameObject);
+        }
+
+        if (mine != null)
+        {
+            DestroyImmediate(mine.gameObject);
+        }
+        else
+        {
+            var checker = Instantiate(EditorAssetFinder.Find<GameObject>("HandsPlacementChecker_SteeringWheel"))
+                .GetComponent<HandsPlacementCheckerSteeringWheel>();
+            checker.attached_sw = wheel;
+            if (wheel.gameObject.scene.IsValid())
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(checker.gameObject, wheel.gameObject.scene);//else it would be in the scene behind Prefab Mode
+        }
     }
 }
 

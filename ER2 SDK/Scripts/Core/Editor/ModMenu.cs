@@ -1077,13 +1077,14 @@ public class ModMenu : EditorWindow
 
                         //fix bundle name of the weapon
                         asset.GetComponent<GenericGun>().modBundleName = xmlParsingdata.bundleName;
-                        //fix asset bundle name for weapon anims
+                        //its first-person clips go in the mod
                         FinalizeWeaponAnimations(asset.GetComponent<GenericGun>(), xmlParsingdata.bundleName);
-                        //Magazine
                     }
                     else if (io is Magazine)
                     {
                         AddItemToXml(asset, ModPropType.ammo, xmlParsingdata);
+                        //its reload clips go in the mod, with the gun that plays them
+                        GunAnimationTools.PackForMod((Magazine)io, xmlParsingdata.bundleName);
                     }
                     else if (io is AmmoItem)
                     {
@@ -1097,8 +1098,11 @@ public class ModMenu : EditorWindow
                             Animation an = io.GetComponent<Animation>();
                             if (an)
                                 foreach (AnimationState state in an)
-                                    FixAnimation(state.clip.name, WrapMode.Default, xmlParsingdata.bundleName);
+                                    if (state.clip)
+                                        GunAnimationTools.PackClip(AssetDatabase.GetAssetPath(state.clip), WrapMode.Default, xmlParsingdata.bundleName, null, false);
                         }
+                        if (io is AttachmentBayonet)
+                            PackMeleeAnimations(io, xmlParsingdata.bundleName);
                     }
                     else if (io is ItemClothing || io is ItemHelmet)
                     {
@@ -1134,6 +1138,7 @@ public class ModMenu : EditorWindow
                     else if (io is MeleeWeapon)
                     {
                         AddItemToXml(asset, ModPropType.melee, xmlParsingdata);
+                        PackMeleeAnimations(io, xmlParsingdata.bundleName);
                     }
                     else
                     {
@@ -1379,18 +1384,18 @@ public class ModMenu : EditorWindow
         }
     }
 
+    //first-person clips of a gun, also for its attachments and belts: the .anim ones go in the mod, where the game looks for them
     private static void FinalizeWeaponAnimations(GenericGun asset, string bundleName)
     {
-        FixAnimation(asset.fpsAnimations.fps_putaway, WrapMode.ClampForever, bundleName, asset, true);
-        FixAnimation(asset.fpsAnimations.fps_unequip, WrapMode.ClampForever, bundleName, asset, true);
-        FixAnimation(asset.fpsAnimations.fps_reload_full, WrapMode.ClampForever, bundleName, asset, false);
-        FixAnimation(asset.fpsAnimations.fps_reload_half, WrapMode.ClampForever, bundleName, asset, false);
-        FixAnimation(asset.fpsAnimations.fps_bolt_action, WrapMode.ClampForever, bundleName, asset, false);
-        FixAnimation(asset.fpsAnimations.fps_chamber_open, WrapMode.ClampForever, bundleName, asset, false);
-        FixAnimation(asset.fpsAnimations.fps_chamber, WrapMode.ClampForever, bundleName, asset, false);
-        FixAnimation(asset.fpsAnimations.fps_chamber_close, WrapMode.ClampForever, bundleName, asset, false);
-        FixAnimation(asset.fpsAnimations.fps_chamber_close_noAmmo, WrapMode.ClampForever, bundleName, asset, false);
-        FixAnimation(asset.fpsAnimations.fps_change_barrell, WrapMode.ClampForever, bundleName, asset, false);
+        foreach (GunAnimationTools.Problem problem in GunAnimationTools.PackForMod(asset, bundleName))
+            ScanProblem(problem.error ? Severity.Error : Severity.Warning, problem.title, problem.fix, problem.message, problem.context);
+    }
+
+    //first-person clips of a melee weapon, or of a bayonet held as a knife: the .anim ones go in the mod, where the game looks first
+    private static void PackMeleeAnimations(ItemObject item, string bundleName)
+    {
+        foreach (MeleeAnimationTools.Problem problem in MeleeAnimationTools.PackForMod(item, bundleName))
+            ScanProblem(problem.error ? Severity.Error : Severity.Warning, problem.title, problem.fix, problem.message, problem.context);
     }
 
     private static void AddItemToXml(Object asset, ModPropType type, XmlParsingResult xmlParsingdata)
@@ -1399,44 +1404,6 @@ public class ModMenu : EditorWindow
         xmlParsingdata.display_name.Add(asset.name);
         xmlParsingdata.prefab_prop_type.Add(type);
     }
-
-    private static void FixAnimation(string anim, WrapMode wrapMode, string bundleName, GenericGun gg = null, bool isEquip = false)
-    {
-        if (string.IsNullOrEmpty(anim))
-            return;
-
-        //paths of the clips with that name
-        string[] assets = AssetDatabase.FindAssets(anim + " t:AnimationClip");
-
-        foreach (string guid in assets)
-        {
-            //fix as legacy
-            string path = AssetDatabase.GUIDToAssetPath(guid);
-            if (path.EndsWith(".fbx"))
-                continue;
-
-            AnimationClip temp = (AnimationClip)AssetDatabase.LoadAssetAtPath(path, typeof(AnimationClip));
-            if (temp.wrapMode != wrapMode || !temp.legacy)
-            {
-                temp.wrapMode = wrapMode;
-                temp.legacy = true;
-                EditorUtility.SetDirty(temp);
-            }
-
-            if (gg != null)
-                RemoveKeyframes.RemoveSpecificKeyframes(path, gg, isEquip);
-
-            //make sure the clip is in the right asset bundle (set it automatically if not)
-            AssetImporter importer = AssetImporter.GetAtPath(path);
-            if (bundleName != importer.assetBundleName)
-            {
-                importer.assetBundleName = bundleName;
-                EditorUtility.SetDirty(importer);
-                importer.SaveAndReimport();
-            }
-        }
-    }
-
 
     // ---------------- BUILD ----------------
 

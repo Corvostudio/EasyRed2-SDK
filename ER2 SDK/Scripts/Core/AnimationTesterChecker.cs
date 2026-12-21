@@ -1,8 +1,14 @@
 #if UNITY_EDITOR
 using System.Collections.Generic;
 using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEditorInternal;
 using UnityEngine;
 
+/// <summary>
+/// The animation tester of a gun, on the ROOT of FPS hands holding a copy of the gun: its Inspector plays the clips
+/// (GunAnimationTools). Nothing of the tester is saved with the scene.
+/// </summary>
 [ExecuteAlways]
 [DisallowMultipleComponent]
 public class AnimationTesterChecker : MonoBehaviour
@@ -14,46 +20,83 @@ public static partial class AnimationTesterTool
 {
     private const string CenterSpineRelativePath = "ROOT/RIGROOT_BJ/CenterSpine2_BJ";
     private static readonly HashSet<string> alreadyAdded = new HashSet<string>();
+    private static bool clipsChanged;//AddAnimation made a clip legacy: save them once at the end
+    private static AnimationTesterChecker current;
+    private static bool searched;
+
+    /// <summary>The open tester, if any: there's one at a time</summary>
+    public static AnimationTesterChecker CurrentTester()
+    {
+        if (!current && !searched)
+        {
+            searched = true;//after a script reload: once
+            foreach (AnimationTesterChecker c in Resources.FindObjectsOfTypeAll<AnimationTesterChecker>())
+                if (c && !EditorUtility.IsPersistent(c))
+                    current = c;
+        }
+        return current;
+    }
+
+    /// <summary>The open tester of this gun, or of the gun this is the copy of: null if none</summary>
+    public static AnimationTesterChecker TesterOf(GenericGun weapon)
+    {
+        AnimationTesterChecker c = CurrentTester();
+        return c && weapon && (c.attached_weapon == weapon || weapon.transform.IsChildOf(c.transform)) ? c : null;
+    }
 
     public static void ToggleAnimationTester(GenericGun weapon)
     {
         if (weapon == null) return;
 
-        var existing = Object.FindObjectsOfType<AnimationTesterChecker>();
-        AnimationTesterChecker mine = null;
+        bool mine = false;
+        foreach (AnimationTesterChecker c in Resources.FindObjectsOfTypeAll<AnimationTesterChecker>())
+            if (c && !EditorUtility.IsPersistent(c) && (c.attached_weapon == weapon || weapon.transform.IsChildOf(c.transform)))
+                mine = true;
+        CloseTesters();
+        if (!mine)
+            CreateTester(weapon);
+    }
 
-        foreach (var c in existing)
+    public static void CloseTesters()
+    {
+        foreach (AnimationTesterChecker c in Resources.FindObjectsOfTypeAll<AnimationTesterChecker>())
+            if (c && !EditorUtility.IsPersistent(c))
+                DestroyTester(c);
+        current = null;
+    }
+
+    /// <summary>
+    /// Puts the FPS hands of a tester where the camera of the scene is, looking its way: the eye is at the root of the
+    /// hands, so the Game view frames what that camera framed. With no camera in the scene, at the middle of the Scene view.
+    /// </summary>
+    public static void PlaceAtSceneCamera(Transform hands)
+    {
+        Camera best = null;
+        int bestScore = -1;
+        foreach (Camera camera in Object.FindObjectsOfType<Camera>())
         {
-            if (c == null || EditorUtility.IsPersistent(c)) continue;
-
-            bool isAttachedWeapon = c.attached_weapon == weapon;
-            bool isWeaponInsideTester = weapon != null && weapon.transform.IsChildOf(c.transform);
-
-            if (isAttachedWeapon || isWeaponInsideTester)
-            {
-                mine = c;
+            if (camera.targetTexture || (camera.gameObject.hideFlags & HideFlags.DontSaveInEditor) != 0)//scopes, the eye of another tester
                 continue;
+            int score = (camera.enabled ? 2 : 0) + (camera.CompareTag("MainCamera") ? 1 : 0);
+            if (score > bestScore)
+            {
+                best = camera;
+                bestScore = score;
             }
-
-            DestroyTester(c);
         }
-
-        if (mine != null)
-        {
-            DestroyTester(mine);
-            return;
-        }
-
-        if (weapon == null) return;
-
-        CreateTester(weapon);
+        if (best)
+            hands.SetPositionAndRotation(best.transform.position, best.transform.rotation);
+        else if (SceneView.lastActiveSceneView)
+            hands.position = SceneView.lastActiveSceneView.pivot;
     }
 
     private static void DestroyTester(AnimationTesterChecker checker)
     {
         if (checker == null) return;
-        UnlockHierarchy(checker.transform); // sblocca prima di distruggere
-        Object.DestroyImmediate(checker.gameObject);
+        //the whole hands: the checker is on their ROOT (in testers of older versions, saved with a scene, on the hands)
+        GameObject rig = checker.GetComponent<Animation>() && checker.transform.parent ? checker.transform.parent.gameObject : checker.gameObject;
+        UnlockHierarchy(rig.transform); // sblocca prima di distruggere
+        Object.DestroyImmediate(rig);
     }
 
     private static void UnlockHierarchy(Transform t)
@@ -64,16 +107,6 @@ public static partial class AnimationTesterTool
 
     private static void CreateTester(GenericGun weapon)
     {
-        Camera bestCam = null;
-        foreach (Camera cam in Object.FindObjectsOfType<Camera>())
-            if (bestCam == null || bestCam.enabled == false) bestCam = cam;
-        if (bestCam == null)
-        {
-            bestCam = new GameObject("Camera").AddComponent<Camera>();
-            bestCam.nearClipPlane = .015f;
-            bestCam.farClipPlane = 100;
-        }
-
         var skeletonPrefab = EditorAssetFinder.Find<GameObject>("skeleton for animations");
         if (skeletonPrefab == null)
         {
@@ -88,34 +121,42 @@ public static partial class AnimationTesterTool
 
         GameObject animRoot = Object.Instantiate(skeletonPrefab);
         animRoot.name = "Animation Tester (" + weaponName + ")";
-        animRoot.transform.SetParent(bestCam.transform, false);
-        animRoot.transform.localPosition = Vector3.zero;
-        animRoot.transform.localEulerAngles = Vector3.zero;
-        animRoot.transform.localScale = Vector3.one;
-
-        var checker = animRoot.AddComponent<AnimationTesterChecker>();
-        checker.attached_weapon = weapon;
+        PlaceAtSceneCamera(animRoot.transform);
+        SceneView view = SceneView.lastActiveSceneView;
 
         Transform centerSpine = animRoot.transform.Find(CenterSpineRelativePath);
-        if (centerSpine == null)
+        Animation anim = centerSpine ? animRoot.transform.Find("ROOT").GetComponent<Animation>() : null;
+        if (centerSpine == null || anim == null)
         {
             Debug.LogError("Could not find " + CenterSpineRelativePath + " in skeleton prefab.");
             Object.DestroyImmediate(animRoot);
             return;
         }
 
-        // Clone arma sotto CenterSpine2_BJ
-        GameObject src = PrefabUtility.GetCorrespondingObjectFromSource(weaponObject);
-        GameObject weaponPrefab = src != null ? src : weaponObject;
-        GenericGun weapClone = ((GameObject)PrefabUtility.InstantiatePrefab(weaponPrefab)).GetComponent<GenericGun>();
+        //on ROOT, above its long list of clips: its Inspector plays them while the Animation window edits them
+        var checker = anim.gameObject.AddComponent<AnimationTesterChecker>();
+        checker.attached_weapon = weapon;
+        ComponentUtility.MoveComponentUp(checker);
+        InternalEditorUtility.SetIsInspectorExpanded(anim, false);
+        current = checker;
+
+        // Clone arma sotto CenterSpine2_BJ: a plain copy of its prefab (also from Prefab Mode), so that playing the clips
+        // on it never turns into overrides that could be applied to the prefab
+        PrefabStage stage = PrefabStageUtility.GetPrefabStage(weaponObject);
+        GameObject weaponPrefab = stage != null && stage.prefabContentsRoot == weaponObject ? AssetDatabase.LoadAssetAtPath<GameObject>(stage.assetPath)
+            : EditorUtility.IsPersistent(weaponObject) ? weaponObject : PrefabUtility.GetCorrespondingObjectFromSource(weaponObject);
+        if (weaponPrefab == null)
+            weaponPrefab = weaponObject;
+        GameObject cloneObject = Object.Instantiate(weaponPrefab);
+        cloneObject.name = weaponPrefab.name;
+        GenericGun weapClone = cloneObject.GetComponent<GenericGun>();
         weapClone.transform.SetParent(centerSpine, false);
         weapClone.transform.localPosition = Vector3.zero;
         weapClone.transform.localScale = Vector3.one;
         weapClone.transform.rotation = animRoot.transform.rotation;
 
         // Mirror runtime behavior: when recycledAnimationsWeaponId is set, the weapon's
-        // root GameObject is renamed to that ID so animation curve paths resolve
-        // (and so the spin_pos curve-strip prompt can match the bolt path).
+        // root GameObject is renamed to that ID so animation curve paths resolve.
         string recycleId = weapClone.fpsAnimations.recycledAnimationsWeaponId;
         if (!string.IsNullOrEmpty(recycleId))
             weapClone.gameObject.name = recycleId;
@@ -124,19 +165,19 @@ public static partial class AnimationTesterTool
         SpawnCompatibleMagazinesAndAttachments(weapClone);
 
         // Animazioni
-        Animation anim = animRoot.transform.Find("ROOT").GetComponent<Animation>();
         alreadyAdded.Clear();
+        clipsChanged = false;
 
-        // Equip clip (named fps_putaway for legacy reasons): after adding, prompt the user
-        // to strip any spin_pos keyframes so bolt_movementDistance can drive it at runtime.
+        // Equip clip (named fps_putaway for legacy reasons) first: the tester opens on its last frame, the hold pose.
+        // Curves on spin_pos are listed by the checks of the weapon's Inspector, with a button that removes them.
         var equipClips = AddAnimation(weapClone.fpsAnimations.fps_putaway, anim);
-        foreach (var clip in equipClips)
-            MaybePromptStripSpinPosFromClip(weapClone, clip, anim.transform, "equip");
 
         //tutte le altre animazioni che l'arma puo' riprodurre: set base, override attivati dagli attachment
         //(bipode e simili, varianti "deployed" comprese), override per-magazine del belt manager e dei magazine
         foreach (string anim_id in CollectWeaponAnimationIds(weapClone))
             AddAnimation(anim_id, anim);
+        if (clipsChanged)
+            AssetDatabase.SaveAssets();
 
         // Lock: tutto NotEditable, poi sblocca CenterSpine2_BJ + figli (per animare),
         // poi rilocka l'arma (figlia di CenterSpine) e gli SkinnedMeshRenderer
@@ -150,9 +191,38 @@ public static partial class AnimationTesterTool
         //SetHideFlagsRecursive(weapClone.transform, HideFlags.NotEditable);
         foreach (var smr in animRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             smr.gameObject.hideFlags = HideFlags.NotEditable;
-        animRoot.gameObject.GetComponentInChildren<Animation>().hideFlags = HideFlags.None;
+        anim.gameObject.hideFlags = HideFlags.None;//ROOT, where the Inspector of the tester is
+        anim.hideFlags = HideFlags.None;
 
+        // a camera at the eye, as in game: the Game view shows what the player sees
+        Transform eye = anim.transform.Find("RIGROOT_BJ/Camera1stBone/Camera1st");
+        if (eye)
+        {
+            Camera camera = eye.gameObject.AddComponent<Camera>();
+            camera.nearClipPlane = .01f;
+            camera.farClipPlane = 1000;
+            camera.fieldOfView = 55;//the default of the game
+            float depth = 0;
+            foreach (Camera other in Camera.allCameras)
+                if (other != camera)
+                    depth = Mathf.Max(depth, other.depth + 1);
+            camera.depth = depth;//drawn last: the Game view shows it
+        }
+
+        // nothing of the tester goes in the scene file, nor what's added to it later (attachments...)
+        foreach (Transform t in animRoot.GetComponentsInChildren<Transform>(true))
+        {
+            t.gameObject.hideFlags |= HideFlags.DontSaveInEditor;
+            foreach (Component component in t.GetComponents<Component>())
+                if (component)
+                    component.hideFlags |= HideFlags.DontSaveInEditor;
+        }
+
+        if (equipClips.Count > 0)
+            equipClips[0].SampleAnimation(anim.gameObject, equipClips[0].length);//the hold pose
         Selection.activeGameObject = weapClone.gameObject;
+        if (view && eye)
+            view.Frame(new Bounds(eye.position + eye.forward * .35f, Vector3.one * .8f), false);
     }
 
     /// <summary>
@@ -351,9 +421,8 @@ public static partial class AnimationTesterTool
                 temp.wrapMode = WrapMode.ClampForever;
                 temp.legacy = true;
                 EditorUtility.SetDirty(temp);
+                clipsChanged = true;
             }
-            AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
             //under its own name: a legacy state is named after its clip, so AddClip with a different name (SVT40_ReloadPArtial
             //stored in the asset vs SVT40_ReloadPartial id) adds a renamed COPY and the Animation window would edit that, not the asset
             anim.AddClip(temp, temp.name);
@@ -361,51 +430,6 @@ public static partial class AnimationTesterTool
             added.Add(temp);
         }
         return added;
-    }
-
-    /// <summary>
-    /// If the weapon has a spin_pos and the given clip animates that exact transform,
-    /// prompt the user to strip those curves so bolt_movementDistance can drive the bolt
-    /// at runtime. Modifies the asset on disk if the user confirms.
-    /// </summary>
-    private static void MaybePromptStripSpinPosFromClip(GenericGun weapon, AnimationClip clip, Transform animationRoot, string clipLabel)
-    {
-        if (weapon == null || weapon.spin_pos == null) return;
-        if (clip == null || animationRoot == null) return;
-
-        // Path of spin_pos relative to the Animation component's transform (ROOT of the tester rig).
-        // If spin_pos isn't a descendant, CalculateTransformPath returns an empty string.
-        string spinPosPath = AnimationUtility.CalculateTransformPath(weapon.spin_pos, animationRoot);
-        if (string.IsNullOrEmpty(spinPosPath)) return;
-
-        var matching = new List<EditorCurveBinding>();
-        foreach (var b in AnimationUtility.GetCurveBindings(clip))
-        {
-            if (b.path == spinPosPath) matching.Add(b);
-        }
-
-        if (matching.Count == 0) return;
-
-        bool yes = EditorUtility.DisplayDialog(
-            "spin_pos animated in " + clipLabel + " clip",
-            "The " + clipLabel + " clip '" + clip.name + "' contains " + matching.Count +
-            " keyframed curve(s) on the spin_pos Transform.\n\n" +
-            "Path: " + spinPosPath + "\n\n" +
-            "Remove these curves so the bolt can be driven at runtime by bolt_movementDistance?",
-            "Yes, remove",
-            "No, keep");
-
-        if (!yes) return;
-
-        foreach (var b in matching)
-            AnimationUtility.SetEditorCurve(clip, b, null);
-
-        EditorUtility.SetDirty(clip);
-        AssetDatabase.SaveAssets();
-        AssetDatabase.Refresh();
-
-        Debug.Log("[AnimationTester] Removed " + matching.Count + " curve(s) on '" + spinPosPath +
-                  "' from clip '" + clip.name + "'.", clip);
     }
 }
 #endif

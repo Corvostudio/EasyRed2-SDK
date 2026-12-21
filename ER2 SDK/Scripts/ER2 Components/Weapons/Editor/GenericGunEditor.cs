@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 
 [CustomEditor(typeof(GenericGun), true)]//true: vale anche per i derivati (AutomaticGun, AutomaticGunWithAmmoBelt...)
@@ -14,40 +15,47 @@ public partial class GenericGunEditor : Editor
         GenericGun myScript = (GenericGun)target;
 
         if (!string.IsNullOrEmpty(myScript.modBundleName))
-            GUILayout.Label("Mod bunlde name: " + myScript.modBundleName);
+            GUILayout.Label("Mod bundle name: " + myScript.modBundleName);
 
-        if (GUILayout.Button("Enable / Disable hands placement checker") && !Application.isPlaying)
-        {
-            var existing = Resources.FindObjectsOfTypeAll<HandsPlacementChecker>();
-            HandsPlacementChecker mine = null;
-            foreach (var c in existing)
-            {
-                if (c == null || EditorUtility.IsPersistent(c)) continue;
-                if (c.attached_weapon == myScript) { mine = c; continue; }
-                DestroyImmediate(c.gameObject);
-            }
+        //the hands show on the gun in the Scene view: a prefab picked in the Project window isn't shown there
+        bool shown = !EditorUtility.IsPersistent(myScript);
+        using (new EditorGUI.DisabledScope(!shown || Application.isPlaying))
+            if (GUILayout.Button(new GUIContent("Enable / Disable hands placement checker", shown ? "Third-person hands holding the gun, in the Scene view."
+                    : "Open the prefab, or put it in a scene: the hands show on the gun there.")))
+                ToggleHandsPlacementChecker(myScript);
 
-            if (mine != null)
-            {
-                DestroyImmediate(mine.gameObject);
-            }
-            else
-            {
-                var checker = Instantiate(EditorAssetFinder.Find<GameObject>("HandsPlacementChecker"))
-                    .GetComponent<HandsPlacementChecker>();
-                checker.attached_weapon = myScript;
-            }
-        }
-
-        if (GUILayout.Button("Enable / Disable animation tester") && !Application.isPlaying)
-        {
-            AnimationTesterTool.ToggleAnimationTester(myScript);
-            return;
-        }
+        //clips, checks and tester of the first-person animations
+        GunAnimationTools.DrawPanel(myScript);
 
         DrawAttachmentMagazineTesterUI(myScript);
 
         DrawDefaultInspector();
+    }
+
+    /// <summary>The hands placement checker of the gun on or off: one at a time, in the scene of the gun (Prefab Mode too)</summary>
+    static void ToggleHandsPlacementChecker(GenericGun gun)
+    {
+        var existing = Resources.FindObjectsOfTypeAll<HandsPlacementChecker>();
+        HandsPlacementChecker mine = null;
+        foreach (var c in existing)
+        {
+            if (c == null || EditorUtility.IsPersistent(c)) continue;
+            if (c.attached_weapon == gun) { mine = c; continue; }
+            DestroyImmediate(c.gameObject);
+        }
+
+        if (mine != null)
+        {
+            DestroyImmediate(mine.gameObject);
+        }
+        else
+        {
+            var checker = Instantiate(EditorAssetFinder.Find<GameObject>("HandsPlacementChecker"))
+                .GetComponent<HandsPlacementChecker>();
+            checker.attached_weapon = gun;
+            if (gun.gameObject.scene.IsValid())
+                SceneManager.MoveGameObjectToScene(checker.gameObject, gun.gameObject.scene);//else it would be in the scene behind Prefab Mode
+        }
     }
 
 

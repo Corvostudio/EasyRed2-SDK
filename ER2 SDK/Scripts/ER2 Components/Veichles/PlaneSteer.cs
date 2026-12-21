@@ -81,27 +81,37 @@ public class PlaneSteerEditor : Editor
             CreateAndAssignDriverHandIK(steer);
         }
 
-        if (GUILayout.Button("Enable / Disable hands placement checker") && !Application.isPlaying)
-        {
-            var existing = Resources.FindObjectsOfTypeAll<HandsPlacementCheckerPlaneSteer>();
-            HandsPlacementCheckerPlaneSteer mine = null;
-            foreach (var c in existing)
-            {
-                if (c == null || EditorUtility.IsPersistent(c)) continue;
-                if (c.attached_ps == steer) { mine = c; continue; }
-                DestroyImmediate(c.gameObject);
-            }
+        //the hands show on the stick in the Scene view: a prefab picked in the Project window isn't shown there
+        bool shown = !EditorUtility.IsPersistent(steer);
+        using (new EditorGUI.DisabledScope(!shown || Application.isPlaying))
+            if (GUILayout.Button(new GUIContent("Enable / Disable hands placement checker", shown ? "The pilot's hands on the stick, in the Scene view."
+                    : "Open the prefab, or put it in a scene: the hands show on the stick there.")))
+                ToggleHandsPlacementChecker(steer);
+    }
 
-            if (mine != null)
-            {
-                DestroyImmediate(mine.gameObject);
-            }
-            else
-            {
-                var checker = Instantiate(EditorAssetFinder.Find<GameObject>("HandsPlacementChecker_PlaneSteer"))
-                    .GetComponent<HandsPlacementCheckerPlaneSteer>();
-                checker.attached_ps = steer;
-            }
+    /// <summary>The hands placement checker of the stick on or off: one at a time, in the scene of the stick (Prefab Mode too)</summary>
+    static void ToggleHandsPlacementChecker(PlaneSteer steer)
+    {
+        var existing = Resources.FindObjectsOfTypeAll<HandsPlacementCheckerPlaneSteer>();
+        HandsPlacementCheckerPlaneSteer mine = null;
+        foreach (var c in existing)
+        {
+            if (c == null || EditorUtility.IsPersistent(c)) continue;
+            if (c.attached_ps == steer) { mine = c; continue; }
+            DestroyImmediate(c.gameObject);
+        }
+
+        if (mine != null)
+        {
+            DestroyImmediate(mine.gameObject);
+        }
+        else
+        {
+            var checker = Instantiate(EditorAssetFinder.Find<GameObject>("HandsPlacementChecker_PlaneSteer"))
+                .GetComponent<HandsPlacementCheckerPlaneSteer>();
+            checker.attached_ps = steer;
+            if (steer.gameObject.scene.IsValid())
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(checker.gameObject, steer.gameObject.scene);//else it would be in the scene behind Prefab Mode
         }
     }
 

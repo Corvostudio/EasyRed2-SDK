@@ -140,8 +140,11 @@ public partial class VehicleSeatEditor : Editor
 
         if (active == null)
         {
-            if (GUILayout.Button("Spawn Hands IK Tester"))
-                SpawnHandsTester(seat);
+            //the hands show on the seat in the Scene view: a prefab picked in the Project window isn't shown there
+            bool shown = !EditorUtility.IsPersistent(seat);
+            using (new EditorGUI.DisabledScope(!shown))
+                if (GUILayout.Button(new GUIContent("Spawn Hands IK Tester", shown ? "" : "Open the prefab, or put it in a scene: the hands show on the seat there.")))
+                    SpawnHandsTester(seat);
         }
         else
         {
@@ -223,15 +226,21 @@ public partial class VehicleSeatEditor : Editor
         checker.right_hand = right;
 
         inst.transform.SetParent(null); // il checker richiede parent == null
+        if (seat.gameObject.scene.IsValid())
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(inst, seat.gameObject.scene);//else it would be in the scene behind Prefab Mode
 
-        Undo.RegisterCreatedObjectUndo(inst, "Spawn Hands IK Tester");
+        if (UnityEditor.SceneManagement.PrefabStageUtility.GetPrefabStage(seat.gameObject) == null)//in Prefab Mode an undo step would mark the prefab as changed
+            Undo.RegisterCreatedObjectUndo(inst, "Spawn Hands IK Tester");
         SceneView.RepaintAll();
     }
 
     private void RemoveHandsTester(HandsPlacementCheckerSeat tester)
     {
         if (tester == null) return;
-        Undo.DestroyObjectImmediate(tester.gameObject);
+        if (UnityEditor.SceneManagement.PrefabStageUtility.GetPrefabStage(tester.gameObject) == null)
+            Undo.DestroyObjectImmediate(tester.gameObject);
+        else
+            Object.DestroyImmediate(tester.gameObject);//in Prefab Mode an undo step would mark the prefab as changed
         SceneView.RepaintAll();
     }
 

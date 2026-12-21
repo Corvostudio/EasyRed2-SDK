@@ -1,0 +1,20 @@
+EXAMPLE SWORD
+
+A melee weapon with its own first-person animations, ready to go in a mod.
+
+MAKE YOUR OWN
+1. Duplicate "Example Sword" (Ctrl+D), or make a new weapon with
+   GameObject > ER2 TOOLS > Weapon Template > Melee Weapon.
+2. Put your model in it. The right hand holds the weapon at its origin:
+   the blade points along +Z (forward), its cutting edge along -Y.
+3. Select the prefab. In its Inspector, under "First-person animations",
+   press "Create my animations": you get your own copies of these clips.
+4. Press "Test animations": the Game view shows the weapon as the player
+   sees it. Play the clips there, or change them with "Edit clips".
+5. Fix what the Inspector lists in red or yellow. Each line says how,
+   and many have a button that does it.
+6. Pick an AssetBundle for the prefab (bottom of the Inspector), then open
+   the Mod Compiler: it packs the clips with the weapon.
+
+Start and end your clips in the hold pose, like these, so they blend
+smoothly. The Inspector warns you when they don't.
