@@ -654,6 +654,8 @@ MonoBehaviour:
   tpsAnims:
     userController: CCV2_thompson
     IKWhenSprinting: 1
+    rightHandGrip: 2
+    leftHandGrip: 1
     fpsAnimSet: 0
     localPosInHands: {x: 0, y: 0, z: 0}
   weaponPose: 1

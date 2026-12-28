@@ -19,6 +19,10 @@ public partial class HandheldItem : ItemObject
         public string userController = "CCV2_rifle";
         [Tooltip("Keep the left hand on its IK target while sprinting.")]
         public bool IKWhenSprinting = true;
+        [Tooltip("How the right hand grips this item in third person. It takes the place of the grip used by the animations, so items with different grips can share a controller. From Animation = keep the grip of the animations.")]
+        public RightHandGrip rightHandGrip = RightHandGrip.FromAnimation;
+        [Tooltip("How the left hand grips this item in third person while it rests on Left Hand Hold Position. It takes the place of the grip used by the animations. From Animation = keep the grip of the animations.")]
+        public LeftHandGrip leftHandGrip = LeftHandGrip.FromAnimation;
         [Tooltip("Offset of the item in the right hand. For small adjustments only.")]
         public Vector3 localPosInHands = Vector3.zero;
 
@@ -30,3 +34,8 @@ public partial class HandheldItem : ItemObject
         public Vector3 localRotOnBack = Vector3.zero;
     }
 }
+
+// Grips of the hands of the third-person soldier, named like the blend shapes of the hands.
+// Saved by number and read by position in the game (ItemHandGrips): add new ones at the end.
+public enum RightHandGrip { FromAnimation, HoldingRifle, HoldingPistol }
+public enum LeftHandGrip { FromAnimation, HorizontalGrip, VerticalGrip }
