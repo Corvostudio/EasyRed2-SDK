@@ -125,6 +125,11 @@ public class AttachmentAnimationOverrideDrawer : PropertyDrawer
                 foreach (SupportedAttachment supported in gun.supportedAttachments)
                     if (supported != null && !string.IsNullOrEmpty(supported.attachment_id) && !ids.Contains(supported.attachment_id))
                         ids.Add(supported.attachment_id);
+            //quelli integrati nel prefab (bipode, baionetta) non sono fra i supportati: il loro item id attiva un set allo stesso modo
+            if (gun != null)
+                foreach (Attachment integrated in new Attachment[] { gun.integratedBipod, gun.integratedBayonet })
+                    if (integrated != null && !string.IsNullOrEmpty(integrated.item_id) && !ids.Contains(integrated.item_id))
+                        ids.Add(integrated.item_id);
             if (ids.Count > 0)
             {
                 if (!ids.Contains(id.stringValue))

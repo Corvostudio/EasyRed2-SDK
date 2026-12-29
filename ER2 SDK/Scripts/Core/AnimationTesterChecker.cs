@@ -140,14 +140,15 @@ public static partial class AnimationTesterTool
         InternalEditorUtility.SetIsInspectorExpanded(anim, false);
         current = checker;
 
-        // Clone arma sotto CenterSpine2_BJ: a plain copy of its prefab (also from Prefab Mode), so that playing the clips
-        // on it never turns into overrides that could be applied to the prefab
+        // Arma sotto CenterSpine2_BJ: an instance of its prefab (also from Prefab Mode), so that it changes when the prefab
+        // does. Nothing of the tester is saved, and what's done to this instance reaches the prefab only with Apply
         PrefabStage stage = PrefabStageUtility.GetPrefabStage(weaponObject);
         GameObject weaponPrefab = stage != null && stage.prefabContentsRoot == weaponObject ? AssetDatabase.LoadAssetAtPath<GameObject>(stage.assetPath)
             : EditorUtility.IsPersistent(weaponObject) ? weaponObject : PrefabUtility.GetCorrespondingObjectFromSource(weaponObject);
         if (weaponPrefab == null)
             weaponPrefab = weaponObject;
-        GameObject cloneObject = Object.Instantiate(weaponPrefab);
+        bool linked = EditorUtility.IsPersistent(weaponPrefab) && weaponPrefab.transform.parent == null;//else a gun that is no prefab: a plain copy
+        GameObject cloneObject = linked ? (GameObject)PrefabUtility.InstantiatePrefab(weaponPrefab, centerSpine.gameObject.scene) : Object.Instantiate(weaponPrefab);
         cloneObject.name = weaponPrefab.name;
         GenericGun weapClone = cloneObject.GetComponent<GenericGun>();
         weapClone.transform.SetParent(centerSpine, false);
@@ -216,6 +217,14 @@ public static partial class AnimationTesterTool
             foreach (Component component in t.GetComponents<Component>())
                 if (component)
                     component.hideFlags |= HideFlags.DontSaveInEditor;
+            Object prefabLink = PrefabUtility.GetPrefabInstanceHandle(t.gameObject);//weapon, magazines, attachments: the link to their prefab is an object of its own
+            if (prefabLink)
+                prefabLink.hideFlags |= HideFlags.DontSaveInEditor;
+        }
+        if (linked)//the name and place given here go among the overrides of the instance: else a change of the prefab could put back the prefab's
+        {
+            PrefabUtility.RecordPrefabInstancePropertyModifications(cloneObject);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(cloneObject.transform);
         }
 
         if (equipClips.Count > 0)
