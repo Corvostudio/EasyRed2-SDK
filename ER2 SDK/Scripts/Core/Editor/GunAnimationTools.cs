@@ -60,7 +60,7 @@ public static class GunAnimationTools
     const string DUPLICATE = "Gun clips with the same name", DUPLICATE_FIX = "Rename all but one: the game finds clips by name.";
     const string OTHER_GUN = "Gun clips made for a gun with another name", OTHER_GUN_FIX = "Clips find the parts of the gun by its name. Rename the prefab like the gun of the clips, or set Recycled Animations Weapon Id (in Fps Animations) to that name.";
     const string MAGAZINE = "Gun clips that move the magazine itself", MAGAZINE_FIX = "The Mod Compiler removes these curves. Animate the Magazine Position of the gun instead: the magazine follows it.";
-    const string SPIN = "Equip clips that move Spin_pos", SPIN_FIX = "The game moves Spin_pos itself, so the Mod Compiler removes these curves from equip clips.";
+    const string SPIN = "Equip and bipod clips that move Spin_pos", SPIN_FIX = "The game moves Spin_pos itself, so the Mod Compiler removes these curves from equip and bipod clips.";
 
     /// <summary>Something that would go wrong in game. Title and fix are the same for every problem of a kind.</summary>
     public class Problem
@@ -215,7 +215,10 @@ public static class GunAnimationTools
         return clips;
     }
 
-    /// <summary>The clips that take the gun in or out of the hands: the game moves Spin_pos, they must not</summary>
+    /// <summary>
+    /// The clips that take the gun in or out of the hands, and the bipod in or out (deployed, the hands hold the last frame
+    /// of the deploy): the game moves Spin_pos, they must not
+    /// </summary>
     static HashSet<string> EquipClips(GenericGun gun)
     {
         var clips = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -226,11 +229,14 @@ public static class GunAnimationTools
         }
         Add(gun.fpsAnimations.fps_putaway);
         Add(gun.fpsAnimations.fps_unequip);
+        Add(gun.fpsAnimations.fps_bipod_deploy);
+        Add(gun.fpsAnimations.fps_bipod_undeploy);
         if (gun.attachmentAnimationOverrides != null)
             foreach (AttachmentAnimationOverride attachment in gun.attachmentAnimationOverrides)
                 if (attachment != null && attachment.overrides != null)
                     foreach (AnimationOverride row in attachment.overrides)
-                        if (row != null && (row.animation_field == nameof(AnimationData.fps_putaway) || row.animation_field == nameof(AnimationData.fps_unequip)))
+                        if (row != null && (row.animation_field == nameof(AnimationData.fps_putaway) || row.animation_field == nameof(AnimationData.fps_unequip) ||
+                            row.animation_field == nameof(AnimationData.fps_bipod_deploy) || row.animation_field == nameof(AnimationData.fps_bipod_undeploy)))
                         {
                             Add(row.override_animation);
                             Add(row.override_animation_deployed);
@@ -284,7 +290,7 @@ public static class GunAnimationTools
         AnimationData data = gun.fpsAnimations;
         var key = new StringBuilder();
         key.Append(projectVersion).Append('|').Append((int)data.animationSet).Append('|').Append(NameInGame(gun)).Append('|')
-            .Append(data.fps_putaway).Append('|').Append(data.fps_unequip).Append('|')
+            .Append(data.fps_putaway).Append('|').Append(data.fps_unequip).Append('|').Append(data.fps_bipod_deploy).Append('|').Append(data.fps_bipod_undeploy).Append('|')
             .Append(gun.spin_pos ? gun.spin_pos.name : "").Append('|').Append(gun.magazinePosition ? gun.magazinePosition.name : "").Append('|');
         foreach (string name in AnimationTesterTool.CollectWeaponAnimationIds(gun))
         {

@@ -62,7 +62,7 @@ public class RemoveKeyframes : Editor
 
         if (gg!=null)
         {
-            //rimuovi keyframe spin in equip animation
+            //rimuovi keyframe spin nelle clip di equip, unequip e bipode (GunAnimationTools.EquipClips)
             if (isEquip && gg.spin_pos != null && keyframeName.EndsWith("/" + gg.spin_pos.name))
                 return true;
 
