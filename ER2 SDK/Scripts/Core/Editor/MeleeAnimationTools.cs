@@ -232,6 +232,12 @@ public static class MeleeAnimationTools
             return bayonet.knifeMoveSetData ? bayonet.knifeMoveSetData.moveSet : bayonet.knifeMoveSet;
         return null;
     }
+    /// <summary>The clips of the tester: the move set, or for binoculars their equip clip only (the unequip is the equip backwards, as in game)</summary>
+    static MeleeMoveSet TestedMovesOf(ItemObject item)
+    {
+        return item is Binoculars ? binocularMoves : MovesOf(item);
+    }
+    static readonly MeleeMoveSet binocularMoves = new MeleeMoveSet { fpsEquipAnim = Binoculars.fpsEquipAnim, fpsUnequipAnim = "", fpsSwingAnims = new string[0], fpsSprintAnim = "", fpsBlockInAnim = "", fpsBlockOutAnim = "", fpsBlockRecoilAnim = "" };
     /// <summary>Its fields: the shared move set and the inline one</summary>
     static void Fields(ItemObject item, out string shared, out string inline)
     {
@@ -1128,7 +1134,7 @@ public static class MeleeAnimationTools
     public static void Test(ItemObject item)
     {
         CloseTesters();
-        MeleeMoveSet moves = MovesOf(item);
+        MeleeMoveSet moves = TestedMovesOf(item);
         GameObject skeleton = Skeleton();
         if (!item || moves == null || !skeleton)
             return;
@@ -1254,7 +1260,7 @@ public static class MeleeAnimationTools
     public static void DrawTester(MeleeAnimationTester tester)
     {
         ItemObject item = tester.item;
-        MeleeMoveSet moves = MovesOf(item);
+        MeleeMoveSet moves = TestedMovesOf(item);
         if (moves == null)
         {
             EditorGUILayout.HelpBox("The weapon tested is gone.", MessageType.Warning);
